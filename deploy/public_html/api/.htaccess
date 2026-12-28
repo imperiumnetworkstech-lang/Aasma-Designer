@@ -1,0 +1,27 @@
+Options -Indexes -MultiViews
+ServerSignature Off
+RewriteEngine On
+
+# block secrets, source and internals
+<FilesMatch "^(\.|asma\.env|schema\.sql|cron\.php)">
+  Require all denied
+</FilesMatch>
+<FilesMatch "(?i)\.(env|sql|log|bak|old|orig|swp|ini|md|zip|gz|tar|yml|yaml|lock|sh)$">
+  Require all denied
+</FilesMatch>
+RewriteRule ^(lib|tools|migrations|vendor)/ - [F,L]
+RewriteRule ^routes_.*\.php$ - [F,L]
+
+# only the entry scripts may be called directly; everything else goes through the router
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteRule ^ index.php [L]
+
+# pass Authorization / signature headers through
+RewriteCond %{HTTP:Authorization} .
+RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+
+<IfModule mod_headers.c>
+  Header always unset X-Powered-By
+</IfModule>
+
+php_flag display_errors off

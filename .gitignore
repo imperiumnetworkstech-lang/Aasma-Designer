@@ -1,0 +1,15 @@
+# Secrets - never commit
+.env
+*.env
+!*.env.example
+!.env.example
+
+# Private client documents
+Aasma-Payment-Breakdown.*
+
+# Generated / local
+node_modules/
+frontend/dist/
+backend/_uploads/
+.claude/
+*.log
