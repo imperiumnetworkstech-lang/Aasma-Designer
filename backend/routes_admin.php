@@ -459,7 +459,7 @@ route('POST', '/admin/reviews/{id}', function ($a) {
 /* ======================= SETTINGS ======================= */
 route('GET', '/admin/settings', function () { require_admin(); json_out(['settings' => array_column(rows('SELECT k, v FROM settings'), 'v', 'k')]); });
 route('PUT', '/admin/settings', function () {
-    require_admin(); $allowed = ['free_shipping_min', 'shipping_fee', 'auto_approve_reviews', 'support_email', 'support_phone', 'store_name', 'cod_enabled', 'cod_max_amount', 'cod_fee', 'return_window_days', 'whatsapp_number', 'meta_pixel_id', 'ga4_id'];
+    require_admin(); $allowed = ['free_shipping_min', 'shipping_fee', 'auto_approve_reviews', 'support_email', 'support_phone', 'store_name', 'cod_enabled', 'cod_max_amount', 'cod_fee', 'return_window_days', 'whatsapp_number', 'meta_pixel_id', 'ga4_id', 'promo_text'];
     $chk = ['whatsapp_number' => ['/^[6-9]\d{9}$/', 'WhatsApp number must be a 10-digit Indian mobile number'], 'meta_pixel_id' => ['/^\d{5,20}$/', 'Meta Pixel ID must be numbers only'], 'ga4_id' => ['/^G-[A-Z0-9]{4,20}$/', 'Google Analytics ID looks like G-XXXXXXXXXX']];
     foreach ($chk as $k => [$re, $m]) { $v = trim((string) (body()[$k] ?? '')); if ($v !== '' && !preg_match($re, $v)) fail($m, 422); }
     foreach (body() as $k => $v) if (in_array($k, $allowed, true) && is_scalar($v)) q('INSERT INTO settings (k, v) VALUES (?,?) ON DUPLICATE KEY UPDATE v = VALUES(v)', [$k, mb_substr((string) $v, 0, 255)]);

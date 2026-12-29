@@ -157,6 +157,8 @@ export function SettingsAdmin() {
     <>
       <div className="adm-top"><h1>Settings</h1></div>
       <form className="card" onSubmit={save} style={{ maxWidth: 560 }}>
+        <Field label="Green strip at the top of the website"><input className="input" maxLength={200} value={s.promo_text || ''} onChange={e => setS({ ...s, promo_text: e.target.value })} placeholder="e.g. NEW YEAR SALE: 20% OFF · FREE DELIVERY" />
+          <div className="muted small" style={{ marginTop: 4 }}>Shown exactly as typed. Leave empty to show the delivery, COD and returns message automatically from the settings below.</div></Field>
         <Field label="Free delivery above (₹)"><input className="input" type="number" min="0" value={rs('free_shipping_min')} onChange={e => setS({ ...s, free_shipping_min_rs: e.target.value })} /></Field>
         <Field label="Delivery fee below that (₹)"><input className="input" type="number" min="0" value={rs('shipping_fee')} onChange={e => setS({ ...s, shipping_fee_rs: e.target.value })} /></Field>
         <div style={{ borderTop: '1px solid var(--border)', margin: '14px 0', paddingTop: 14 }}>

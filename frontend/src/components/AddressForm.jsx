@@ -13,8 +13,9 @@ function F({ k, label, full, f, set, errs, ...p }) {
 
 /** guest: creates the guest session + address in one step (no login, no OTP); onDone then receives (addressId, user). */
 export default function AddressForm({ initial, onDone, onCancel, guest }) {
-  const { toast } = useApp();
-  const [f, setF] = useState(initial || { name: '', phone: '', pincode: '', line1: '', line2: '', city: '', state: '', type: 'home', is_default: false });
+  const { toast, user } = useApp();
+  // new address: start from what the customer already told us when creating the account
+  const [f, setF] = useState(initial || { name: user?.name || '', phone: user?.phone || '', pincode: '', line1: '', line2: '', city: '', state: '', type: 'home', is_default: false });
   const [errs, setErrs] = useState({});
   const [busy, setBusy] = useState(false);
   const set = (k, v) => setF(x => ({ ...x, [k]: v }));
@@ -49,6 +50,7 @@ export default function AddressForm({ initial, onDone, onCancel, guest }) {
       <div className="form-grid">
         <F f={f} set={set} errs={errs} k="name" label="Full name" maxLength={120} autoComplete="name" />
         <F f={f} set={set} errs={errs} k="phone" label="Mobile number" inputMode="numeric" maxLength={13} autoComplete="tel" />
+        {!guest && !initial && user?.contact_email && <div className="field full"><label>Email (order updates are sent here)</label><input className="input" value={user.contact_email} disabled /></div>}
         <F f={f} set={set} errs={errs} k="pincode" label="Pincode" inputMode="numeric" maxLength={6} onChange={e => { const v = e.target.value.replace(/\D/g, ''); set('pincode', v); pinLookup(v); }} autoComplete="postal-code" />
         <F f={f} set={set} errs={errs} k="city" label="City / District" maxLength={100} />
         <F f={f} set={set} errs={errs} k="line1" label="Address (house no, building, street, area)" full maxLength={255} autoComplete="address-line1" />

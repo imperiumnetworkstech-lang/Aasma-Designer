@@ -59,7 +59,7 @@ The Vite dev server (`:5173`) proxies `/api` to `:8000`. For local image uploads
 * **Bag** is stored in the browser (merged server-priced at every step). Wishlist, addresses and orders are server-side.
 * **COD** is on/off in Admin > Settings. Guest COD orders are held: call the customer, then press "Create / retry Delhivery shipment" in the order.
 * **Guest checkout**: a guest is a users row without email/phone, owned by the browser session. Guests reopen orders at `/track` (order number + mobile).
-* **Existing sites**: run `backend/migrations/009_guest_checkout.sql` once in phpMyAdmin.
+* **Existing sites**: run `backend/migrations/009_guest_checkout.sql`, then `010_shared_phone.sql` (one mobile number, several accounts), once each in phpMyAdmin.
 * **Not tested at runtime in this environment**: PHP is not installed on the machine this was built on, so the PHP code was written carefully but never executed; the React app is build-verified only. Test on Razorpay *test* keys and Delhivery *staging* first - especially: payment, webhook delivery, shipment creation, pincode check.
 * Replace the placeholder legal text on Privacy/Terms/Returns (`frontend/src/pages/Account.jsx`) with your real policies.
 * Look & feel follows Myntra's layout conventions (sticky header + mega menu, hero carousel, product cards, filters sidebar, bag/price-details flow) using your own AASMA logo and banners and original code; Myntra's own logo/artwork is not copied.

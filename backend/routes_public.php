@@ -13,6 +13,43 @@ function parse_identifier(string $raw): array {
 /** Mobile OTP is only offered when an SMS provider is configured (or in local debug mode). */
 function sms_enabled(): bool { return (env('MSG91_AUTH_KEY') && env('MSG91_OTP_TEMPLATE_ID')) || env('APP_DEBUG_OTP', '0') === '1'; }
 function require_channel(string $channel): void { if ($channel === 'phone' && !sms_enabled()) fail('Mobile login is not available yet. Please continue with your email address.', 422); }
+/**
+ * One mobile number may belong to several accounts (each with its own email), so a mobile login needs the email to pick one.
+ * Email left empty: fine when only one account uses the number, or for the one account on it that has no email.
+ */
+function phone_account(string $phone, string $email): ?array {
+    $all = rows('SELECT * FROM users WHERE phone = ? ORDER BY id', [$phone]);
+    if ($email !== '') { foreach ($all as $u) if (strtolower((string) $u['email']) === $email) return $u; return null; }
+    if (count($all) <= 1) return $all[0] ?? null;
+    foreach ($all as $u) if (!$u['email']) return $u;
+    fail('More than one account uses this mobile number. Please enter the email of the account you want to open.', 409, ['need_email' => true]);
+}
+function email_input(array $b): string {
+    $e = strtolower(trim((string) (str_field($b, 'email', 190, false) ?? '')));
+    if ($e !== '' && !filter_var($e, FILTER_VALIDATE_EMAIL)) fail('Enter a valid email address', 422);
+    return $e;
+}
+/** Account rules for mobile login / sign up. Returns the account to open (null = create a new one). */
+function mobile_auth_rules(string $phone, string $email, string $mode): ?array {
+    if ($mode === 'signup') {
+        if ($email !== '' && val('SELECT 1 FROM users WHERE email = ?', [$email])) fail('An account with this email already exists. Please login instead.', 409);
+        if ($email === '' && val('SELECT 1 FROM users WHERE phone = ?', [$phone])) fail('An account with this mobile number already exists. Please login instead, or add a different email to create another account.', 409);
+        return null;
+    }
+    $u = phone_account($phone, $email);
+    if (!$u) fail($email !== '' ? 'No account found with this mobile number and email. Check both, or sign up first.' : 'No account found with this mobile number. Please sign up first.', 404);
+    if ($u['is_blocked']) fail('This account has been suspended. Contact support.', 403);
+    return $u;
+}
+/** An account without an email is identified by its number alone, so it cannot share it. */
+function phone_taken(string $phone, array $u): bool { return !$u['email'] && val('SELECT 1 FROM users WHERE phone = ? AND id <> ?', [$phone, $u['id']]); }
+/** Until migration 010 has run the database still refuses a shared number: say so clearly instead of "Something went wrong". */
+function unique_guard(callable $fn) {
+    try { return $fn(); } catch (PDOException $e) {
+        if ((int) ($e->errorInfo[1] ?? 0) === 1062) fail('This mobile number or email is already used by another account', 409);
+        throw $e;
+    }
+}
 function otp_hash(string $id, string $code): string { return hash_hmac('sha256', $id . '|' . $code, (string) env('APP_SECRET', 'change-me')); }
 
 route('POST', '/auth/otp/send', function () {
@@ -53,10 +90,10 @@ route('POST', '/auth/otp/verify', function () {
         $newName = str_field(body(), 'name', 120);
         $newPhone = normalize_phone(str_field(body(), 'phone', 20));
         if (!$newPhone) fail('Enter a valid 10-digit mobile number', 422);
-        if (val('SELECT 1 FROM users WHERE phone = ?', [$newPhone])) fail('This mobile number is already used by another account', 409);
     }
 
-    $user = tx(function () use ($id, $channel, $code, $mode, $newName, $newPhone) {
+    $loginEmail = $channel === 'phone' ? email_input(body()) : '';
+    $user = unique_guard(fn() => tx(function () use ($id, $channel, $code, $mode, $newName, $newPhone, $loginEmail) {
         $o = row('SELECT * FROM otps WHERE identifier = ? AND used = 0 AND expires_at > UTC_TIMESTAMP() ORDER BY id DESC LIMIT 1 FOR UPDATE', [$id]);
         if (!$o) fail('OTP expired. Please request a new one.', 400);
         if ((int) $o['attempts'] >= 5) { q('UPDATE otps SET used = 1 WHERE id = ?', [$o['id']]); fail('Too many wrong attempts. Request a new OTP.', 429); }
@@ -66,7 +103,7 @@ route('POST', '/auth/otp/verify', function () {
         }
         q('UPDATE otps SET used = 1 WHERE id = ?', [$o['id']]);
         $col = $channel; $verCol = $channel . '_verified_at';
-        $u = row("SELECT * FROM users WHERE $col = ? FOR UPDATE", [$id]);
+        $u = $col === 'phone' ? phone_account($id, $loginEmail) : row('SELECT * FROM users WHERE email = ? FOR UPDATE', [$id]);
         if (!$u) {
             if ($mode === 'login') fail('No account found with this email. Please sign up first.', 404);
             if ($col === 'phone') q("INSERT INTO users (name, phone, $verCol, last_login_at) VALUES (?,?,?,?)", [$newName, $id, now(), now()]);
@@ -77,7 +114,7 @@ route('POST', '/auth/otp/verify', function () {
             q("UPDATE users SET $verCol = COALESCE($verCol, ?), last_login_at = ? WHERE id = ?", [now(), now(), $u['id']]);
         }
         return $u;
-    });
+    }));
     session_start_for('user', (int) $user['id']);
     json_out(['user' => public_user(row('SELECT * FROM users WHERE id = ?', [$user['id']]))]);
 });
@@ -104,8 +141,8 @@ route('PUT', '/auth/profile', function () {
     if ($rawPhone !== '' && $rawPhone !== (string) $u['phone']) {
         $ph = normalize_phone($rawPhone);
         if (!$ph) fail('Enter a valid 10-digit mobile number', 422);
-        if (val('SELECT 1 FROM users WHERE phone = ? AND id <> ?', [$ph, $u['id']])) fail('This mobile number is already used by another account', 409);
-        q('UPDATE users SET phone = ?, phone_verified_at = NULL WHERE id = ?', [$ph, $u['id']]);
+        if (phone_taken($ph, $u)) fail('This mobile number is already used by another account', 409);
+        unique_guard(fn() => q('UPDATE users SET phone = ?, phone_verified_at = NULL WHERE id = ?', [$ph, $u['id']]));
     }
     json_out(['user' => public_user(row('SELECT * FROM users WHERE id = ?', [$u['id']]))]);
 });
@@ -151,7 +188,7 @@ route('GET', '/store/config', function () {
     $wa = normalize_phone((string) (setting('whatsapp_number', '') ?: setting('support_phone', '')));
     $px = (string) setting('meta_pixel_id', ''); $ga = (string) setting('ga4_id', '');
     json_out(['free_shipping_min' => (int) setting('free_shipping_min', '79900'), 'shipping_fee' => (int) setting('shipping_fee', '9900'), 'cod' => cod_info(),
-        'whatsapp' => $wa ? '91' . $wa : null, 'meta_pixel_id' => preg_match('/^\d{5,20}$/', $px) ? $px : null, 'ga4_id' => preg_match('/^G-[A-Z0-9]{4,20}$/', $ga) ? $ga : null]);
+        'promo_text' => trim((string) setting('promo_text', '')), 'whatsapp' => $wa ? '91' . $wa : null, 'meta_pixel_id' => preg_match('/^\d{5,20}$/', $px) ? $px : null, 'ga4_id' => preg_match('/^G-[A-Z0-9]{4,20}$/', $ga) ? $ga : null]);
 });
 
 /* ---------- Google sign-in (Google Identity Services ID token) ---------- */
@@ -178,6 +215,17 @@ function msg91_jwt_payload(string $jwt): array {
     return is_array($j) ? $j : [];
 }
 
+/** Asked before the SMS goes out, so a missing or wrong email is caught without wasting an OTP. */
+route('POST', '/auth/mobile/check', function () {
+    $b = body();
+    rate_limit('mcheck_ip:' . client_ip(), 40, 3600);
+    $phone = normalize_phone(str_field($b, 'phone', 20));
+    if (!$phone) fail('Enter a valid 10-digit mobile number', 422);
+    rate_limit('mcheck_ph:' . $phone, 15, 3600);
+    mobile_auth_rules($phone, email_input($b), ($b['mode'] ?? 'login') === 'signup' ? 'signup' : 'login');
+    json_out(['ok' => true]);
+});
+
 /**
  * Mobile OTP through the MSG91 widget. The browser talks to MSG91 to send/verify the code and receives a signed access token;
  * HERE we re-verify that token with our secret auth key (never trust the browser), check it was issued for the mobile number being
@@ -191,18 +239,10 @@ route('POST', '/auth/msg91', function () {
     $phone = normalize_phone(str_field($b, 'phone', 20));
     if (!$phone) fail('Enter a valid 10-digit mobile number', 422);
     $mode = ($b['mode'] ?? 'login') === 'signup' ? 'signup' : 'login';
-    $name = null; $email = null;
-    if ($mode === 'signup') {
-        $name = str_field($b, 'name', 120);
-        $e = strtolower(trim((string) ($b['email'] ?? '')));
-        if ($e !== '') { if (!filter_var($e, FILTER_VALIDATE_EMAIL)) fail('Enter a valid email address', 422); $email = $e; }
-    }
+    $name = $mode === 'signup' ? str_field($b, 'name', 120) : null;
+    $email = email_input($b);
     // account rules first, so a wrong tab does not burn the customer's OTP
-    $u0 = row('SELECT id, is_blocked FROM users WHERE phone = ?', [$phone]);
-    if ($mode === 'login' && !$u0) fail('No account found with this mobile number. Please sign up first.', 404);
-    if ($mode === 'signup' && $u0) fail('An account with this mobile number already exists. Please login instead.', 409);
-    if ($u0 && $u0['is_blocked']) fail('This account has been suspended. Contact support.', 403);
-    if ($email && val('SELECT 1 FROM users WHERE email = ?', [$email])) fail('This email is already used by another account', 409);
+    mobile_auth_rules($phone, $email, $mode);
 
     $r = http_json('POST', 'https://control.msg91.com/api/v5/widget/verifyAccessToken', [
         'headers' => ['Content-Type: application/json', 'Accept: application/json'],
@@ -227,15 +267,15 @@ route('POST', '/auth/msg91', function () {
     if ($verified !== $phone) fail('This OTP was verified for a different mobile number', 400);
     if (q('INSERT IGNORE INTO webhook_events (source, event_id) VALUES (?,?)', ['msg91', hash('sha256', $token)])->rowCount() === 0) fail('This OTP was already used. Please request a new one.', 400);
 
-    $user = tx(function () use ($phone, $mode, $name, $email) {
-        $u = row('SELECT * FROM users WHERE phone = ? FOR UPDATE', [$phone]);
+    $user = unique_guard(fn() => tx(function () use ($phone, $mode, $name, $email) {
+        $u = mobile_auth_rules($phone, $email, $mode);
         if (!$u) {
-            q('INSERT INTO users (name, phone, email, phone_verified_at, last_login_at) VALUES (?,?,?,?,?)', [$name, $phone, $email, now(), now()]);
+            q('INSERT INTO users (name, phone, email, phone_verified_at, last_login_at) VALUES (?,?,?,?,?)', [$name, $phone, $email ?: null, now(), now()]);
             return row('SELECT * FROM users WHERE id = ?', [insert_id()]);
         }
         q('UPDATE users SET phone_verified_at = COALESCE(phone_verified_at, ?), last_login_at = ? WHERE id = ?', [now(), now(), $u['id']]);
         return $u;
-    });
+    }));
     session_start_for('user', (int) $user['id']);
     json_out(['user' => public_user(row('SELECT * FROM users WHERE id = ?', [$user['id']]))]);
 });
@@ -288,7 +328,7 @@ route('POST', '/auth/link/send', function () {
     $u = require_user();
     [$channel, $id] = parse_identifier(str_field(body(), 'identifier', 190));
     require_channel($channel);
-    if (val("SELECT 1 FROM users WHERE $channel = ? AND id <> ?", [$id, $u['id']])) fail('This ' . $channel . ' is already linked to another account', 409);
+    if ($channel === 'phone' ? phone_taken($id, $u) : val('SELECT 1 FROM users WHERE email = ? AND id <> ?', [$id, $u['id']])) fail('This ' . $channel . ' is already linked to another account', 409);
     rate_limit('link_u:' . $u['id'], 5, 3600);
     $code = (string) random_int(100000, 999999);
     q('UPDATE otps SET used = 1 WHERE identifier = ? AND used = 0', [$id]);
@@ -307,7 +347,7 @@ route('POST', '/auth/link/verify', function () {
         if (!$o || (int) $o['attempts'] >= 5) fail('OTP expired. Please request a new one.', 400);
         if (!hash_equals($o['code_hash'], otp_hash($id, $code))) { q('UPDATE otps SET attempts = attempts + 1 WHERE id = ?', [$o['id']]); fail('Incorrect OTP', 400); }
         q('UPDATE otps SET used = 1 WHERE id = ?', [$o['id']]);
-        if (val("SELECT 1 FROM users WHERE $channel = ? AND id <> ?", [$id, $u['id']])) fail('Already linked to another account', 409);
+        if ($channel === 'phone' ? phone_taken($id, $u) : val('SELECT 1 FROM users WHERE email = ? AND id <> ?', [$id, $u['id']])) fail('Already linked to another account', 409);
         q("UPDATE users SET $channel = ?, {$channel}_verified_at = ? WHERE id = ?", [$id, now(), $u['id']]);
     });
     json_out(['user' => public_user(row('SELECT * FROM users WHERE id = ?', [$u['id']]))]);

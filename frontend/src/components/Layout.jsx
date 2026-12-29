@@ -117,7 +117,7 @@ export default function Layout() {
   useEffect(() => { if (cfg) trackPage(loc.pathname); }, [loc.pathname, !!cfg]); // eslint-disable-line
   return (
     <>
-      <div className="promo-bar">{freeText && freeText.toUpperCase() + ' · '}{cfg?.cod?.enabled ? 'CASH ON DELIVERY · ' : ''}EASY RETURNS</div>
+      <div className="promo-bar">{!cfg ? '\u00a0' : cfg.promo_text || <>{freeText && freeText.toUpperCase() + ' · '}{cfg.cod?.enabled ? 'CASH ON DELIVERY · ' : ''}EASY RETURNS</>}</div>
       <Header cats={cats} />
       <main style={{ minHeight: '60vh' }}><Outlet /></main>
       <Footer />

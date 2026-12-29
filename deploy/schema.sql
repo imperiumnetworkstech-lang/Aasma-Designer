@@ -6,7 +6,7 @@ CREATE TABLE users (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   name VARCHAR(120) NULL,
   email VARCHAR(190) NULL UNIQUE,
-  phone VARCHAR(15) NULL UNIQUE,
+  phone VARCHAR(15) NULL,                -- may be shared: several accounts (different emails) can use one number
   guest_email VARCHAR(190) NULL,          -- order updates for guest checkout (not a login)
   gender ENUM('female','male','other') NULL,
   email_verified_at DATETIME NULL,
@@ -15,7 +15,8 @@ CREATE TABLE users (
   loyalty_points INT UNSIGNED NOT NULL DEFAULT 0,
   wallet_balance INT UNSIGNED NOT NULL DEFAULT 0,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  last_login_at DATETIME NULL
+  last_login_at DATETIME NULL,
+  INDEX idx_users_phone (phone)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 CREATE TABLE loyalty_ledger (

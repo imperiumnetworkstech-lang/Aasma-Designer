@@ -35,6 +35,7 @@ export default function Checkout() {
 
   const loadAddrs = useCallback(async () => {
     const r = await api('/addresses'); setAddrs(r.items);
+    if (!r.items.length) setAdding(true); // first order: open the form straight away
     setSel(s => s && r.items.some(a => a.id === s) ? s : (r.items.find(a => a.is_default) || r.items[0])?.id || null);
   }, []);
   useEffect(() => { if (user) { loadAddrs().catch(() => setAddrs([])); api('/wallet').then(w => setWalletBal(w.balance)).catch(() => {}); } }, [user]); // eslint-disable-line

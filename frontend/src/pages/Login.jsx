@@ -91,7 +91,7 @@ export default function Login() {
     if (mode === 'signup' && f.name.trim().length < 2) e.name = 'Enter your full name';
     if (mobile || mode === 'signup') { if (!/^[6-9]\d{9}$/.test(phone10)) e.phone = 'Enter a valid 10-digit mobile number'; }
     if (!mobile) { if (!EMAIL_RE.test(f.email.trim())) e.email = 'Enter a valid email address'; }
-    else if (mode === 'signup' && f.email.trim() && !EMAIL_RE.test(f.email.trim())) e.email = 'Enter a valid email address or leave it empty';
+    else if (f.email.trim() && !EMAIL_RE.test(f.email.trim())) e.email = 'Enter a valid email address or leave it empty';
     setErrs(e); return !Object.keys(e).length;
   };
 
@@ -100,6 +100,9 @@ export default function Login() {
     if (mobile) {
       if (!m91ready) return setErrs({ form: 'Mobile OTP is still loading. Please wait a moment and try again.' });
       setBusy(true);
+      try {
+        await api('/auth/mobile/check', { method: 'POST', body: { phone: phone10, email: f.email.trim(), mode } }); // right account? checked before an SMS is spent
+      } catch (ex) { setErrs(ex.data?.need_email ? { email: ex.message } : { form: ex.message }); setBusy(false); return; }
       try {
         const doSend = () => new Promise((res, rej) => window.sendOtp('91' + phone10, res, rej));
         const doRetry = () => new Promise((res, rej) => window.retryOtp(null, res, rej));
@@ -131,8 +134,8 @@ export default function Login() {
           if (!token) throw new Error('Could not verify the OTP. Please try again.');
           tokenRef.current = token;
         }
-        const body = { access_token: token, phone: phone10, mode };
-        if (mode === 'signup') { body.name = f.name.trim(); body.email = f.email.trim(); }
+        const body = { access_token: token, phone: phone10, email: f.email.trim(), mode };
+        if (mode === 'signup') body.name = f.name.trim();
         const r = await api('/auth/msg91', { method: 'POST', body });
         toast(mode === 'signup' ? 'Welcome to AASMA!' : 'Logged in successfully'); onLoggedIn(r.user);
       } else {
@@ -184,13 +187,14 @@ export default function Login() {
             {mode === 'signup' && <div className="field"><label>Full name</label><div className={'ifield' + (errs.name ? ' err' : '')}><Ico d={I.user} /><input value={f.name} onChange={e => set('name', e.target.value)} autoComplete="name" maxLength={120} disabled={sent} placeholder="As on your ID" /></div>{errs.name && <div className="err-text">{errs.name}</div>}</div>}
             {(mobile || mode === 'signup') && <div className="field"><label>Mobile number</label><div className={'ifield' + (errs.phone ? ' err' : '')}><Ico d={I.phone} />{mobile && <span className="cc">+91</span>}<input value={f.phone} onChange={e => set('phone', e.target.value.replace(/[^\d+ ]/g, ''))} inputMode="tel" autoComplete="tel" maxLength={14} placeholder="10-digit mobile" disabled={sent} />
               {sent && mobile && <button type="button" className="link" onClick={reset}>Change</button>}</div>{errs.phone && <div className="err-text">{errs.phone}</div>}</div>}
-            {(!mobile || mode === 'signup') && <div className="field"><label>Email address{mobile ? ' (optional, for order updates)' : ''}</label>
+            <div className="field"><label>Email address{!mobile ? '' : mode === 'signup' ? ' (optional, for order updates)' : ' of your account'}</label>
               <div className={'ifield' + (errs.email ? ' err' : '')}><Ico d={I.mail} />
                 <input type="email" value={f.email} onChange={e => set('email', e.target.value)} autoComplete="email" maxLength={190} disabled={sent} placeholder="you@example.com" autoCapitalize="none" spellCheck={false} />
                 {sent && !mobile && <button type="button" className="link" onClick={reset}>Change</button>}
               </div>
               {errs.email && <div className="err-text">{errs.email}</div>}
-            </div>}
+              {mobile && mode === 'login' && !sent && !errs.email && <div className="muted small" style={{ marginTop: 6 }}>Opens the right account if you have more than one on this number. Signed up without an email? Leave it empty.</div>}
+            </div>
             {m91 && <div id="msg91-captcha" />}
             {sent && <div className="field"><label>One-time code</label>
               <input className={'input otp-input' + (errs.otp ? ' err' : '')} value={otp} onChange={e => { setOtp(e.target.value.replace(/\D/g, '').slice(0, 6)); setErrs({}); }} inputMode="numeric" autoComplete="one-time-code" maxLength={6} placeholder="••••••" autoFocus aria-label="One-time code" />
