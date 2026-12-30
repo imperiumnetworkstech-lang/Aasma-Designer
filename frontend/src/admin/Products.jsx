@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, Route, Routes, useNavigate, useParams } from 'react-router-dom';
 import { api, inr } from '../api.js';
+import PhotoSorter from './PhotoSorter.jsx';
 
 const SLEEVE_OPTIONS = ['Sleeveless', 'Short Sleeves', '3/4 Sleeves', 'Full Sleeves'];
 const SIZE_PRESETS = ['XS', 'S', 'M', 'L', 'XL', 'XXL', '3XL'];
@@ -138,12 +139,11 @@ function Form() {
             {colours.length > 1 && <button type="button" className="abtn red sm" onClick={() => removeColour(tab)}>Remove</button>}</div></div>
         {/,|&|\band\b/i.test(cur.color) && <div className="err-text" style={{ marginBottom: 10 }}>This looks like more than one colour. Put one colour per tab and use “+ Add colour” for the others.</div>}
 
-        <div className="field"><label>Photos for {cur.color.trim() || 'this colour'} <span className="muted">(first photo is the main one)</span></label>
-          <div className="img-grid">
-            {cur.images.map(u => <div className="im" key={u}><img src={u} alt="" /><button type="button" onClick={() => setCur({ images: cur.images.filter(x => x !== u) })} aria-label="Remove">×</button></div>)}
+        <div className="field"><label>Photos for {cur.color.trim() || 'this colour'} <span className="muted">(drag to change the order; the first photo is the main one. On a phone, press and hold, then drag. Press “Save product” when done.)</span></label>
+          <PhotoSorter key={tab} images={cur.images} onChange={images => setCur({ images })}>
             <div className="drop" onClick={() => fileRef.current.click()}>+ Upload</div>
-            <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp" multiple hidden onChange={async e => { const u = await upload([...e.target.files]); setCur({ images: [...cur.images, ...u] }); e.target.value = ''; }} />
-          </div></div>
+            <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp" multiple hidden onChange={async e => { const el = e.target; const u = await upload([...el.files]); el.value = ''; setColours(cs => cs.map((c, i) => i === tab ? { ...c, images: [...c.images, ...u] } : c)); /* latest list: photos may have been re-ordered while uploading */ }} />
+          </PhotoSorter></div>
 
         <div className="field"><label>Video for {cur.color.trim() || 'this colour'} <span className="muted">(optional, MP4 / WebM / MOV, up to 40 MB; shown after the photos)</span></label>
           <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>

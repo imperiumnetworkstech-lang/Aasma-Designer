@@ -6,17 +6,27 @@ function dlv_base(): string {
 }
 function dlv_headers(): array { return ['Authorization: Token ' . env('DELHIVERY_TOKEN'), 'Accept: application/json']; }
 
+/** Delhivery's state code -> the state name used on addresses (null when unknown: the customer is asked instead). */
+function state_name(string $code): ?string {
+    return ['AP' => 'Andhra Pradesh', 'AR' => 'Arunachal Pradesh', 'AS' => 'Assam', 'BR' => 'Bihar', 'CG' => 'Chhattisgarh', 'CT' => 'Chhattisgarh', 'GA' => 'Goa', 'GJ' => 'Gujarat',
+        'HR' => 'Haryana', 'HP' => 'Himachal Pradesh', 'JH' => 'Jharkhand', 'KA' => 'Karnataka', 'KL' => 'Kerala', 'MP' => 'Madhya Pradesh', 'MH' => 'Maharashtra', 'MN' => 'Manipur',
+        'ML' => 'Meghalaya', 'MZ' => 'Mizoram', 'NL' => 'Nagaland', 'OR' => 'Odisha', 'OD' => 'Odisha', 'PB' => 'Punjab', 'RJ' => 'Rajasthan', 'SK' => 'Sikkim', 'TN' => 'Tamil Nadu',
+        'TS' => 'Telangana', 'TG' => 'Telangana', 'TR' => 'Tripura', 'UP' => 'Uttar Pradesh', 'UK' => 'Uttarakhand', 'UT' => 'Uttarakhand', 'UA' => 'Uttarakhand', 'WB' => 'West Bengal',
+        'DL' => 'Delhi', 'JK' => 'Jammu and Kashmir', 'LA' => 'Ladakh', 'CH' => 'Chandigarh', 'PY' => 'Puducherry', 'AN' => 'Andaman and Nicobar Islands',
+        'DN' => 'Dadra and Nagar Haveli and Daman and Diu', 'DD' => 'Dadra and Nagar Haveli and Daman and Diu', 'DH' => 'Dadra and Nagar Haveli and Daman and Diu', 'LD' => 'Lakshadweep'][strtoupper(trim($code))] ?? null;
+}
+
 /** Is the pincode serviceable (prepaid) by Delhivery? Cached for 12h in the settings-like table via file cache. */
 function dlv_check_pincode(string $pin): array {
     if (!preg_match('/^[1-9]\d{5}$/', $pin)) return ['serviceable' => false, 'message' => 'Enter a valid 6-digit pincode'];
-    if (env('DELHIVERY_STUB') === '1') return ['serviceable' => true, 'cod' => true, 'city' => 'Test City', 'state' => 'TS', 'message' => 'Delivery available']; // local testing only
+    if (env('DELHIVERY_STUB') === '1') return ['serviceable' => true, 'cod' => true, 'city' => 'Test City', 'state' => 'TS', 'state_name' => 'Telangana', 'message' => 'Delivery available']; // local testing only
     $r = http_json('GET', dlv_base() . '/c/api/pin-codes/json/?filter_codes=' . $pin, ['headers' => dlv_headers(), 'timeout' => 10]);
     if (!$r['ok']) { error_log('[asma] Delhivery pincode check failed: HTTP ' . $r['status'] . ' ' . ($r['error'] ?? '') . ' ' . substr((string) $r['raw'], 0, 200)); return ['serviceable' => null, 'cod' => null, 'message' => 'Could not verify pincode right now']; }
     $pc = $r['data']['delivery_codes'][0]['postal_code'] ?? null;
     if (!$pc) return ['serviceable' => false, 'cod' => false, 'message' => 'Sorry, we do not deliver to this pincode yet'];
     $prepaid = ($pc['pre_paid'] ?? 'N') === 'Y';
     return [
-        'serviceable' => $prepaid, 'cod' => ($pc['cod'] ?? 'N') === 'Y', 'city' => $pc['district'] ?? null, 'state' => $pc['state_code'] ?? null,
+        'serviceable' => $prepaid, 'cod' => ($pc['cod'] ?? 'N') === 'Y', 'city' => $pc['district'] ?? null, 'state' => $pc['state_code'] ?? null, 'state_name' => state_name((string) ($pc['state_code'] ?? '')),
         'message' => $prepaid ? 'Delivery available' : 'Sorry, prepaid delivery is not available for this pincode',
     ];
 }
